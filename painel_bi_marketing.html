@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <title>Painel BI – Marketing (Clientes & Empreendimentos)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body{font-family:Inter,Arial,sans-serif;background:#121212;color:#fff;margin:0;padding:0}
+    .header{display:flex;justify-content:space-between;align-items:center;padding:20px 40px;background:#1e1e1e;border-bottom:1px solid #333}
+    .header img{height:50px}
+    .filters{display:flex;gap:20px;align-items:center}
+    .filters select,.filters input{background:#2a2a2a;border:none;border-radius:8px;padding:8px 12px;color:#fff;font-size:14px}
+
+    .container{max-width:1300px;margin:30px auto;padding:0 30px;display:grid;grid-template-columns:repeat(12,1fr);gap:20px}
+
+    .card{background:#1e1e1e;border-radius:12px;padding:20px;box-shadow:0 4px 10px rgba(0,0,0,0.3);border:1px solid #333}
+    .card h3{margin-top:0;color:#ff8f00;font-size:16px;letter-spacing:.5px;margin-bottom:10px}
+    .highlight{background:linear-gradient(90deg,#ff4081,#ff8f00);padding:20px;border-radius:12px;text-align:center;color:#fff;font-weight:bold;font-size:20px}
+
+    .chart-large{grid-column:1/9;height:400px}
+    .chart-small{grid-column:9/13;height:400px}
+    .chart-pair{grid-column:1/7;height:360px}
+    .chart-pair2{grid-column:7/13;height:360px}
+    canvas{width:100%!important;height:100%!important;background:#151515;border-radius:10px;padding:10px}
+
+    table{width:100%;border-collapse:collapse;font-size:14px;margin-top:20px}
+    th,td{padding:10px;border-bottom:1px solid #333;text-align:left;color:#ccc}
+    th{background:#ff8f00;color:#fff}
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img src="https://www.dmxweb.com.br/wp-content/uploads/logo-dmxweb.png" alt="DMXWEB Logo">
+    <div class="filters">
+      <input type="date" id="startDate">
+      <input type="date" id="endDate">
+      <select id="filterCliente"><option value="">Todos os Clientes</option></select>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="highlight" style="grid-column:1/5">Receita Total: <span id="totalVendas">--</span></div>
+    <div class="highlight" style="grid-column:5/9;background:linear-gradient(90deg,#1e88e5,#43a047)">Empreendimentos: <span id="totalEmp">--</span></div>
+    <div class="highlight" style="grid-column:9/13;background:linear-gradient(90deg,#8e24aa,#00acc1)">Clientes: <span id="totalClientes">--</span></div>
+
+    <div class="card chart-large"><h3>Evolução de Vendas por Cliente</h3><canvas id="barClientes"></canvas></div>
+    <div class="card chart-small"><h3>Distribuição Geral de Vendas</h3><canvas id="pieClientes"></canvas></div>
+
+    <div class="card chart-pair"><h3>Distribuição de Vendas por Cliente</h3><canvas id="pieClientes2"></canvas></div>
+    <div class="card chart-pair2"><h3>Distribuição de Vendas por Empreendimento</h3><canvas id="pieEmp"></canvas></div>
+
+    <div class="card" style="grid-column:1/13"><h3>Dados Detalhados</h3><table id="dataTable"></table></div>
+  </div>
+
+  <script>
+    const SHEET_URL = "https://docs.google.com/spreadsheets/d/1s2JD7v0RgYvMH35eaqnfOUKeGXy5xGc6PeAppSdNJvc/gviz/tq?tqx=out:json";
+    const fmtBRL = n => (Number(n)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+
+    fetch(SHEET_URL)
+      .then(r=>r.text())
+      .then(text=>{
+        const json = JSON.parse(text.substr(47).slice(0,-2));
+        const cols = json.table.cols.map(c=>c.label||c.id||"");
+        const rows = json.table.rows.map(r=> r.c.map(c=> c ? c.v : ""));
+        buildTable(cols, rows);
+        renderCharts(cols, rows);
+      });
+
+    function buildTable(cols, rows){
+      const table = document.getElementById("dataTable");
+      let html = "<thead><tr>" + cols.map(c => `<th>${c}</th>`).join('') + "</tr></thead><tbody>";
+      rows.forEach(r => { html += "<tr>" + r.map(v => `<td>${v}</td>`).join('') + "</tr>"; });
+      html += "</tbody>"; table.innerHTML = html;
+    }
+
+    function renderCharts(cols, rows){
+      const idxCliente = cols.findIndex(c => /cliente/i.test(c));
+      const idxEmp = cols.findIndex(c => /empreendimento/i.test(c));
+      const idxVendas = cols.findIndex(c => /(venda|faturamento)/i.test(c));
+      const vendasPorCliente = {}; const vendasPorEmp = {};
+
+      rows.forEach(r => {
+        const cliente = r[idxCliente]||'N/I';
+        const emp = r[idxEmp]||'N/I';
+        const v = parseFloat(String(r[idxVendas]).replace(/[^0-9.,]/g, '').replace(',', '.'))||0;
+        vendasPorCliente[cliente]=(vendasPorCliente[cliente]||0)+v;
+        vendasPorEmp[emp]=(vendasPorEmp[emp]||0)+v;
+      });
+
+      document.getElementById('totalVendas').textContent = fmtBRL(Object.values(vendasPorCliente).reduce((a,b)=>a+b,0));
+      document.getElementById('totalEmp').textContent = Object.keys(vendasPorEmp).length;
+      document.getElementById('totalClientes').textContent = Object.keys(vendasPorCliente).length;
+
+      new Chart(document.getElementById('barClientes'), {
+        type:'line',
+        data:{labels:Object.keys(vendasPorCliente),datasets:[{label:'Vendas',data:Object.values(vendasPorCliente),borderColor:'#ff8f00',backgroundColor:'rgba(255,143,0,0.3)',tension:0.4,fill:true}]},
+        options:{plugins:{legend:{display:false}},scales:{y:{ticks:{color:'#fff'},grid:{color:'#333'}},x:{ticks:{color:'#ccc'}}}}
+      });
+
+      new Chart(document.getElementById('pieClientes'), {
+        type:'doughnut',
+        data:{labels:Object.keys(vendasPorCliente),datasets:[{data:Object.values(vendasPorCliente),backgroundColor:['#ff4081','#ff8f00','#43a047','#1e88e5','#8e24aa','#00acc1']}]},
+        options:{plugins:{legend:{labels:{color:'#fff'}},title:{display:true,text:'Vendas Gerais',color:'#fff'}}}
+      });
+
+      new Chart(document.getElementById('pieClientes2'), {
+        type:'pie',
+        data:{labels:Object.keys(vendasPorCliente),datasets:[{data:Object.values(vendasPorCliente),backgroundColor:['#1e88e5','#43a047','#ff8f00','#e53935','#8e24aa','#00acc1']}]},
+        options:{plugins:{legend:{labels:{color:'#fff'}},title:{display:true,text:'Vendas por Cliente',color:'#fff'}}}
+      });
+
+      new Chart(document.getElementById('pieEmp'), {
+        type:'doughnut',
+        data:{labels:Object.keys(vendasPorEmp),datasets:[{data:Object.values(vendasPorEmp),backgroundColor:['#ff8f00','#1e88e5','#43a047','#e53935','#8e24aa','#00acc1']}]},
+        options:{plugins:{legend:{labels:{color:'#fff'}},title:{display:true,text:'Vendas por Empreendimento',color:'#fff'}}}
+      });
+    }
+  </script>
+</body>
+</html>
